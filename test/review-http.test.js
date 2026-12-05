@@ -108,3 +108,21 @@ test('HTTP review skips a card with an empty field and finishes after the last s
   assert.equal(finished.phase, 'done');
   assert.equal(finished.finished, true);
 });
+
+test('HTTP review accepts a skip at the same revision after rejecting an empty answer', async () => {
+  const {path, saved} = await startWriting(1);
+  const {revision} = saved;
+  const rejected = await request(path, {action: 'write', value: '', revision});
+  const error = await rejected.json();
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(error, {error: 'Введіть переклад.'});
+
+  const skipped = await ok(path, {action: 'skip', value: '', revision});
+  assert.equal(skipped.result, 'skipped');
+
+  const persisted = await ok(path);
+  assert.equal(persisted.revision, revision + 1);
+  assert.equal(persisted.written, 1);
+  assert.equal(persisted.phase, 'done');
+  assert.equal(persisted.finished, true);
+});
