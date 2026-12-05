@@ -30,7 +30,9 @@ let dash, flush=null, routeGeneration=0, toastTimer;
 function notify(msg){const n=document.querySelector('#notice');n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,4500);}
 async function api(url,body){
   const res=await fetch('/api/'+url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await res.json();if(!res.ok)throw Error(data.error||'Не вдалося завантажити дані.');return data;
+  const data=await res.json();
+  if(!res.ok)throw Object.assign(new Error(data.error||'Не вдалося завантажити дані.'),{status:res.status});
+  return data;
 }
 window.addEventListener('unhandledrejection',e=>{notify(e.reason?.message||'Не вдалося виконати дію.');});
 function header(section){
@@ -178,7 +180,8 @@ function review(s,revealed=false,hint=''){
   const frame=body=>'<div class="narrow">'+(s.finished?'':back(returnTo,'Вийти з повторення'))+'<h1>Повторення слів</h1><section class="panel focusbox flash">'+body+'</section></div>';
   if(s.finished){main.innerHTML=frame('<div class="kicker">'+icon('check')+'Сесію завершено</div><h2>Готово на сьогодні</h2><p>Повторено '+wordCount(s.cards.length)+'. Слів для додаткової практики: '+s.hard.length+'.</p><div class="spacer">'+link(returnTo,s.scope?'До слів уроку':'До кабінету','button')+'</div>');return;}
   const pos=isWrite?s.written:s.index,total=isWrite?s.hard.length:s.cards.length;
-  main.innerHTML=frame('<div class="row-between"><span class="kicker">'+icon(isWrite?'pencil':'cards')+(isWrite?'Письмове повторення':'Картки')+'</span><span class="muted">'+(pos+1)+' із '+total+'</span></div><div class="progress"><span style="width:'+100*pos/total+'%"></span></div><p class="muted">'+(isWrite?'Напишіть румунською':'Пригадайте румунською')+'</p><div class="flashword">'+esc(card.prompt)+'</div>'+(isWrite?'<form id="write-form"><label class="answer"><input id="answer" aria-label="Румунський переклад" autocomplete="off" placeholder="Ваш переклад"></label>'+keys()+'<div id="write-feedback" aria-live="polite"></div><div class="actions"><button class="button">Перевірити</button>'+btn('show-word','Показати відповідь','outline')+'</div></form>':revealed?'<p class="translation" lang="ro">'+esc(card.answers.join(' / '))+'</p><div class="actions">'+btn('again','Ще вчу','outline')+btn('known',icon('check')+'Пам’ятаю')+'</div>':btn('reveal','Показати переклад'))+(hint?'<p class="foot" role="status">'+esc(hint)+'</p>':''));
+  const writeForm='<form id="write-form"><label class="answer"><input id="answer" aria-label="Румунський переклад" aria-describedby="write-feedback" autocomplete="off" placeholder="Ваш переклад"></label>'+keys()+'<div id="write-feedback" aria-live="polite"></div><div class="actions"><button type="submit" class="button">Перевірити</button>'+btn('show-word','Показати відповідь','outline')+btn('skip-word','Пропустити','subtle')+'</div></form>';
+  main.innerHTML=frame('<div class="row-between"><span class="kicker">'+icon(isWrite?'pencil':'cards')+(isWrite?'Письмове повторення':'Картки')+'</span><span class="muted">'+(pos+1)+' із '+total+'</span></div><div class="progress"><span style="width:'+100*pos/total+'%"></span></div><p class="muted">'+(isWrite?'Напишіть румунською':'Пригадайте румунською')+'</p><div class="flashword">'+esc(card.prompt)+'</div>'+(isWrite?writeForm:revealed?'<p class="translation" lang="ro">'+esc(card.answers.join(' / '))+'</p><div class="actions">'+btn('again','Ще вчу','outline')+btn('known',icon('check')+'Пам’ятаю')+'</div>':btn('reveal','Показати переклад'))+(hint?'<p class="foot" role="status">'+esc(hint)+'</p>':''));
   let busy=false;
   async function act(action,value=''){
     if(busy)return;busy=true;
@@ -188,13 +191,24 @@ function review(s,revealed=false,hint=''){
       if(isWrite&&['wrong','accents'].includes(updated.result)){
         s=updated;$('#write-feedback').innerHTML='<div class="feedback warn">'+(s.result==='accents'?'Перевірте ă, â, î, ș або ț у відповіді. '+accentHint(value,card.answers):'Спробуйте пригадати ще раз.')+'</div>';$('#answer').focus();
       }else review(updated,false,action==='write'?'Правильно!':'');
+    }catch(e){
+      if(action!=='write'||e.status!==400)throw e;
+      if(activeRoute!==routeGeneration || location.hash!=='#review/'+s.id)return;
+      $('#write-feedback').innerHTML='<div class="feedback warn">'+esc(e.message)+'</div>';
+      $('#answer').focus();
     }finally{busy=false;}
   }
   on('#reveal','click',()=>review(s,true));on('#again','click',()=>act('again'));on('#known','click',()=>act('known'));
   if(isWrite){
     const field=$('#answer');enableKeys(field);field.focus();
-    on('#write-form','submit',e=>{e.preventDefault();if(field.value.trim())act('write',field.value);});
-    on('#show-word','click',()=>{$('#write-feedback').innerHTML='<div class="feedback">Румунською: <b>'+esc(card.answers.join(' / '))+'</b>. Це слово повернеться завтра.</div>';const b=$('#show-word');b.textContent='Далі';b.onclick=()=>act('skip');});
+    on('#write-form','submit',e=>{e.preventDefault();act('write',field.value);});
+    on('#skip-word','click',()=>act('skip'));
+    const showWord=$('#show-word');
+    showWord.onclick=()=>{
+      $('#write-feedback').innerHTML='<div class="feedback">Румунською: <b>'+esc(card.answers.join(' / '))+'</b>. Це слово повернеться завтра.</div>';
+      showWord.textContent='Далі';
+      showWord.onclick=()=>act('skip');
+    };
   }
 }
 function importView(target){
